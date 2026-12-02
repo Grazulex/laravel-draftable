@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.5.0] - 2026-12-02
+
+### Security
+
+- `publishDraft()` and `previewDraft()` throw `InvalidArgumentException` when the draft does not belong to the given model. See [GHSA-55jx-h56v-92r6](https://github.com/Grazulex/laravel-draftable/security/advisories/GHSA-55jx-h56v-92r6).
+
+### Added
+
+- `--versions` and `--model` options for `clear-old`, and `--live` for `diff`.
+
 ## [v1.2.0] - 2026-10-08
 
 ### Changed
