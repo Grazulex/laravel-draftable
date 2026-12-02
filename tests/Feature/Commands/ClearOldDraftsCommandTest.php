@@ -185,4 +185,120 @@ describe('ClearOldDraftsCommand', function (): void {
             ->expectsOutputToContain('created before')
             ->assertExitCode(0);
     });
+
+    describe('--model and --versions', function (): void {
+        beforeEach(function (): void {
+            // post1 now has versions 1 (120 days old), 2 and 3 (recent)
+            $this->post1Version2 = Draft::create([
+                'draftable_type' => TestPost::class,
+                'draftable_id' => $this->post1->id,
+                'created_by' => $this->user1->id,
+                'payload' => ['title' => 'Version 2'],
+                'version' => 2,
+            ]);
+
+            $this->post1Version3 = Draft::create([
+                'draftable_type' => TestPost::class,
+                'draftable_id' => $this->post1->id,
+                'created_by' => $this->user1->id,
+                'payload' => ['title' => 'Version 3'],
+                'version' => 3,
+            ]);
+        });
+
+        it('only clears the drafts of the given model', function (): void {
+            $this->oldDraft1->delete();
+
+            DB::table('drafts')
+                ->where('id', $this->recentDraft->id)
+                ->update(['created_at' => Carbon::now()->subDays(200)->toDateTimeString()]);
+
+            $this->artisan('draftable:clear-old', ['--model' => 'TestPost', '--force' => true])
+                ->expectsOutputToContain('Successfully deleted 1 old drafts.')
+                ->assertExitCode(0);
+
+            expect(Draft::find($this->oldDraft2->id))->toBeNull()
+                ->and(Draft::find($this->recentDraft->id))->not->toBeNull();
+        });
+
+        it('accepts a fully qualified model class', function (): void {
+            $this->artisan('draftable:clear-old', ['--model' => TestUser::class])
+                ->expectsOutputToContain('No drafts of TestUser older than 90 days found.')
+                ->assertExitCode(0);
+        });
+
+        it('keeps the given number of latest versions per model', function (): void {
+            $this->artisan('draftable:clear-old', ['--versions' => '2'])
+                ->expectsConfirmation('Are you sure you want to delete 1 drafts beyond the 2 latest versions?', 'yes')
+                ->expectsOutputToContain('Successfully deleted 1 old drafts.')
+                ->assertExitCode(0);
+
+            expect(Draft::find($this->oldDraft1->id))->toBeNull()
+                ->and(Draft::count())->toBe(4);
+        });
+
+        it('keeps only the latest version with --versions=1', function (): void {
+            $this->artisan('draftable:clear-old', ['--versions' => '1', '--force' => true])
+                ->expectsOutputToContain('Successfully deleted 2 old drafts.')
+                ->assertExitCode(0);
+
+            expect(Draft::where('draftable_type', TestPost::class)->where('draftable_id', $this->post1->id)->pluck('version')->all())
+                ->toBe([3]);
+        });
+
+        it('combines --versions with --days', function (): void {
+            $this->artisan('draftable:clear-old', ['--versions' => '1', '--days' => '60', '--force' => true])
+                ->expectsOutputToContain('Successfully deleted 1 old drafts.')
+                ->assertExitCode(0);
+
+            expect(Draft::find($this->oldDraft1->id))->toBeNull()
+                ->and(Draft::find($this->post1Version2->id))->not->toBeNull();
+        });
+
+        it('combines --versions with --model', function (): void {
+            $this->artisan('draftable:clear-old', ['--versions' => '1', '--model' => 'TestUser', '--force' => true])
+                ->expectsOutputToContain('No drafts of TestUser beyond the 1 latest versions found.')
+                ->assertExitCode(0);
+
+            expect(Draft::count())->toBe(5);
+        });
+
+        it('shows a dry run for --versions without deleting', function (): void {
+            $this->artisan('draftable:clear-old', ['--versions' => '2', '--model' => 'TestPost', '--dry-run' => true])
+                ->expectsOutputToContain('Would delete 1 drafts of TestPost beyond the 2 latest versions')
+                ->doesntExpectOutputToContain('created before')
+                ->assertExitCode(0);
+
+            expect(Draft::count())->toBe(5);
+        });
+
+        it('never deletes published drafts with --versions when keep_published is enabled', function (): void {
+            $this->oldDraft1->update(['published_at' => now()]);
+
+            $this->artisan('draftable:clear-old', ['--versions' => '2', '--force' => true])
+                ->expectsOutputToContain('No drafts beyond the 2 latest versions found.')
+                ->assertExitCode(0);
+
+            expect(Draft::count())->toBe(5);
+        });
+
+        it('deletes published drafts with --versions when keep_published is disabled', function (): void {
+            config()->set('laravel-draftable.cleanup.keep_published', false);
+            $this->oldDraft1->update(['published_at' => now()]);
+
+            $this->artisan('draftable:clear-old', ['--versions' => '2', '--force' => true])
+                ->expectsOutputToContain('Successfully deleted 1 old drafts.')
+                ->assertExitCode(0);
+
+            expect(Draft::find($this->oldDraft1->id))->toBeNull();
+        });
+
+        it('returns error for invalid versions parameter', function (): void {
+            $this->artisan('draftable:clear-old', ['--versions' => '0'])
+                ->expectsOutputToContain('Versions must be a positive number')
+                ->assertExitCode(1);
+
+            expect(Draft::count())->toBe(5);
+        });
+    });
 });

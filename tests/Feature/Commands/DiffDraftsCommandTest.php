@@ -285,4 +285,113 @@ describe('DiffDraftsCommand', function (): void {
             ->expectsOutputToContain('Removed')
             ->assertExitCode(0);
     });
+
+    it('fails when the second version is missing without --live', function (): void {
+        $this->artisan('draftable:diff', [
+            'model' => 'TestPost',
+            'id' => $this->post1->id,
+            'version1' => 1,
+        ])
+            ->expectsOutputToContain('Two versions are required')
+            ->assertExitCode(1);
+    });
+
+    it('compares a version with the live model', function (): void {
+        $this->artisan('draftable:diff', [
+            'model' => 'TestPost',
+            'id' => $this->post1->id,
+            'version1' => 2,
+            '--live' => true,
+            '--format' => 'yaml',
+        ])
+            ->expectsOutputToContain('Comparing TestPost #'.$this->post1->id.' - Version 2 vs live model')
+            ->expectsOutputToContain('title:')
+            ->expectsOutputToContain('old: "Version 2 Title"')
+            ->expectsOutputToContain('new: "Original Title"')
+            ->assertExitCode(0);
+    });
+
+    it('compares the latest version with the live model by default', function (): void {
+        $this->artisan('draftable:diff', [
+            'model' => 'TestPost',
+            'id' => $this->post1->id,
+            '--live' => true,
+        ])
+            ->expectsOutputToContain('Version 3 vs live model')
+            ->assertExitCode(0);
+    });
+
+    it('reports no differences when the version matches the live model', function (): void {
+        Draft::create([
+            'draftable_type' => TestPost::class,
+            'draftable_id' => $this->post1->id,
+            'created_by' => $this->user1->id,
+            'payload' => TestPost::find($this->post1->id)->getDraftPayload(),
+            'version' => 50,
+        ]);
+
+        $this->artisan('draftable:diff', [
+            'model' => 'TestPost',
+            'id' => $this->post1->id,
+            'version1' => 50,
+            '--live' => true,
+        ])
+            ->expectsOutputToContain('No differences found between version 50 and the live model')
+            ->assertExitCode(0);
+    });
+
+    it('fails with --live when the model does not exist', function (): void {
+        $this->artisan('draftable:diff', [
+            'model' => 'TestPost',
+            'id' => 999,
+            '--live' => true,
+        ])
+            ->expectsOutputToContain('TestPost #999 not found')
+            ->assertExitCode(1);
+    });
+
+    it('fails with --live when the version does not exist', function (): void {
+        $this->artisan('draftable:diff', [
+            'model' => 'TestPost',
+            'id' => $this->post1->id,
+            'version1' => 999,
+            '--live' => true,
+        ])
+            ->expectsOutputToContain('Version 999 not found for TestPost')
+            ->assertExitCode(1);
+    });
+
+    it('fails with --live when the model has no drafts', function (): void {
+        $post = TestPost::create(['title' => 'No drafts', 'content' => 'Nothing']);
+
+        $this->artisan('draftable:diff', [
+            'model' => 'TestPost',
+            'id' => $post->id,
+            '--live' => true,
+        ])
+            ->expectsOutputToContain('No drafts found for TestPost #'.$post->id)
+            ->assertExitCode(1);
+    });
+
+    it('fails with --live when two versions are given', function (): void {
+        $this->artisan('draftable:diff', [
+            'model' => 'TestPost',
+            'id' => $this->post1->id,
+            'version1' => 1,
+            'version2' => 2,
+            '--live' => true,
+        ])
+            ->expectsOutputToContain('With --live, give a single version')
+            ->assertExitCode(1);
+    });
+
+    it('fails with --live when the model does not use HasDrafts', function (): void {
+        $this->artisan('draftable:diff', [
+            'model' => TestUser::class,
+            'id' => $this->user1->id,
+            '--live' => true,
+        ])
+            ->expectsOutputToContain('must be an Eloquent model using the HasDrafts trait')
+            ->assertExitCode(1);
+    });
 });
