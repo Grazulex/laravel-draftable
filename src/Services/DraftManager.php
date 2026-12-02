@@ -87,12 +87,16 @@ class DraftManager
      * @param  Model&HasDrafts  $model
      * @param  list<string>|null  $fields  Payload fields to publish, or null for all of them
      *
-     * @throws InvalidArgumentException when $fields is empty or names a field missing from the draft payload
+     * @throws InvalidArgumentException when the draft belongs to another model, or $fields is empty or names a field missing from the draft payload
      */
     public function publishDraft($model, ?Draft $draft = null, ?array $fields = null): bool
     {
         if (! $model instanceof Model || ! in_array(HasDrafts::class, class_uses_recursive($model))) {
             throw new InvalidArgumentException('Model must use HasDrafts trait');
+        }
+
+        if ($draft instanceof Draft) {
+            $this->ensureDraftBelongsTo($model, $draft);
         }
 
         $draft = $draft ?? $model->latestDraft();
@@ -375,12 +379,16 @@ class DraftManager
 
     /**
      * Preview a draft without applying it to the model
+     *
+     * @throws InvalidArgumentException when the draft belongs to another model
      */
     public function previewDraft($model, Draft $draft): Model
     {
         if (! $model instanceof Model || ! in_array(HasDrafts::class, class_uses_recursive($model))) {
             throw new InvalidArgumentException('Model must use HasDrafts trait');
         }
+
+        $this->ensureDraftBelongsTo($model, $draft);
 
         $preview = clone $model;
         $preview->fill($draft->payload);

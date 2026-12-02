@@ -9,6 +9,7 @@ use Grazulex\LaravelDraftable\Models\Draft;
 use Grazulex\LaravelDraftable\Services\DraftManager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use InvalidArgumentException;
 
 /**
  * Trait HasDrafts
@@ -103,6 +104,8 @@ trait HasDrafts
      * draft stays unpublished until all its fields are published.
      *
      * @param  list<string>|null  $fields
+     *
+     * @throws InvalidArgumentException when the draft belongs to another model
      */
     public function publishDraft(?Draft $draft = null, ?array $fields = null): bool
     {
