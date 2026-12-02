@@ -6,7 +6,9 @@ namespace Grazulex\LaravelDraftable\Commands;
 
 use Grazulex\LaravelDraftable\Models\Draft;
 use Grazulex\LaravelDraftable\Services\DraftDiff;
+use Grazulex\LaravelDraftable\Traits\HasDrafts;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * Diff drafts command
@@ -22,14 +24,15 @@ class DiffDraftsCommand extends Command
     protected $signature = 'draftable:diff 
                            {model : Model class name (e.g., Post, User)}
                            {id : Model ID}
-                           {version1 : First version to compare}
-                           {version2 : Second version to compare}
+                           {version1? : First version to compare (with --live: the version to compare, defaults to the latest)}
+                           {version2? : Second version to compare (not used with --live)}
+                           {--live : Compare a version with the current state of the model}
                            {--format=table : Output format (table, json, yaml)}';
 
     /**
      * The console command description.
      */
-    protected $description = 'Compare two versions of a model';
+    protected $description = 'Compare two versions of a model, or a version with the live model';
 
     /**
      * Execute the console command.
@@ -38,8 +41,8 @@ class DiffDraftsCommand extends Command
     {
         $modelClass = $this->argument('model');
         $modelId = (int) $this->argument('id');
-        $version1 = (int) $this->argument('version1');
-        $version2 = (int) $this->argument('version2');
+        $version1Argument = $this->argument('version1');
+        $version2Argument = $this->argument('version2');
         $format = $this->option('format');
 
         // Find the model class with proper namespace handling
@@ -51,6 +54,31 @@ class DiffDraftsCommand extends Command
 
             return self::FAILURE;
         }
+
+        if ($this->option('live')) {
+            if ($version2Argument !== null) {
+                $this->error('With --live, give a single version to compare with the live model');
+
+                return self::FAILURE;
+            }
+
+            return $this->compareWithLiveModel(
+                $modelClass,
+                $fullModelClass,
+                $modelId,
+                $version1Argument !== null ? (int) $version1Argument : null,
+                (string) $format
+            );
+        }
+
+        if ($version1Argument === null || $version2Argument === null) {
+            $this->error('Two versions are required (e.g., draftable:diff Post 1 1 2), or use --live to compare with the live model');
+
+            return self::FAILURE;
+        }
+
+        $version1 = (int) $version1Argument;
+        $version2 = (int) $version2Argument;
 
         // Find the drafts
         $draft1 = Draft::where('draftable_type', $fullModelClass)
@@ -87,6 +115,66 @@ class DiffDraftsCommand extends Command
         $this->info("Comparing {$modelClass} #{$modelId} - Version {$version1} vs Version {$version2}");
         $this->newLine();
 
+        $this->outputDiff($diff, (string) $format);
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Compare a draft version (the latest when null) with the current state of the model
+     */
+    private function compareWithLiveModel(string $modelClass, string $fullModelClass, int $modelId, ?int $version, string $format): int
+    {
+        if (! is_subclass_of($fullModelClass, Model::class) || ! in_array(HasDrafts::class, class_uses_recursive($fullModelClass), true)) {
+            $this->error("Model class '{$modelClass}' must be an Eloquent model using the HasDrafts trait");
+
+            return self::FAILURE;
+        }
+
+        $model = $fullModelClass::query()->find($modelId);
+
+        if (! $model instanceof Model) {
+            $this->error("{$modelClass} #{$modelId} not found");
+
+            return self::FAILURE;
+        }
+
+        $draftQuery = Draft::where('draftable_type', $fullModelClass)
+            ->where('draftable_id', $modelId);
+
+        $draft = $version !== null
+            ? $draftQuery->where('version', $version)->first()
+            : $draftQuery->orderByDesc('version')->first();
+
+        if (! $draft instanceof Draft) {
+            $this->error($version !== null
+                ? "Version {$version} not found for {$modelClass} #{$modelId}"
+                : "No drafts found for {$modelClass} #{$modelId}");
+
+            return self::FAILURE;
+        }
+
+        $diff = DraftDiff::compareWithModel($draft, $model);
+
+        if ($diff === []) {
+            $this->info("No differences found between version {$draft->version} and the live model");
+
+            return self::SUCCESS;
+        }
+
+        $this->info("Comparing {$modelClass} #{$modelId} - Version {$draft->version} vs live model");
+        $this->newLine();
+
+        $this->outputDiff($diff, $format);
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Output the diff in the requested format
+     */
+    private function outputDiff(array $diff, string $format): void
+    {
         switch ($format) {
             case 'json':
                 $this->line(json_encode($diff, JSON_PRETTY_PRINT));
@@ -102,8 +190,6 @@ class DiffDraftsCommand extends Command
                 $this->displayTableDiff($diff);
                 break;
         }
-
-        return self::SUCCESS;
     }
 
     /**

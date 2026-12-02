@@ -124,8 +124,14 @@ php artisan draftable:list --model=Post --unpublished --limit=20
 # Compare two specific versions of a model
 php artisan draftable:diff Post 1 1 2 --format=json
 
+# Compare the latest version with the live model
+php artisan draftable:diff Post 1 --live
+
 # Clean up old drafts with safety checks
 php artisan draftable:clear-old --days=30 --dry-run
+
+# Keep only the 10 latest versions of each Post
+php artisan draftable:clear-old --model=Post --versions=10 --force
 ```
 
 ## 🔍 Advanced Features
